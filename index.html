@@ -2,7 +2,12 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="icon-180.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="theme-color" content="#1c1c1b">
 <title>Film camera</title>
 <meta name="claude:search" content="A film-look camera app: take or pick a photo and give it the colour, grain, halation and vignette of classic film stocks. Swipe through looks such as Classic Chrome, Classic Neg, Velvia, Portra, Cinestill and Acros black and white, set strength and grain, add a date stamp, then save the photo. Like a film simulation or analog filter app.">
 <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -12,12 +17,15 @@
 :root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
 *{box-sizing:border-box;min-width:0}
 body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 Archivo,system-ui,sans-serif;overflow-x:clip}
-main{max-width:760px;margin:auto;padding:14px 16px 28px;display:grid;gap:14px}
+main{max-width:760px;margin:auto;padding:max(14px,env(safe-area-inset-top)) max(16px,env(safe-area-inset-right)) max(28px,env(safe-area-inset-bottom)) max(16px,env(safe-area-inset-left));display:grid;gap:14px}
 header{display:flex;justify-content:space-between;align-items:baseline;gap:12px}
 h1{font-size:32px;line-height:1.05;margin:0;font-weight:800}
-header span{font-size:14px;opacity:.75}
+header span{font-size:14px;opacity:.75;margin-left:auto}
+#install{font:700 14px Archivo,sans-serif;min-height:44px;padding:0 14px;border-radius:22px;border:1.5px solid var(--line);background:var(--panel);color:var(--ink);cursor:pointer}
 #vf{background:#000;border-radius:10px;border:6px solid #0b0b0b;box-shadow:inset 0 0 0 1px #333;display:grid;place-items:center;min-height:42vh;overflow:hidden;position:relative}
 #vf canvas{max-width:100%;max-height:62vh;display:block}
+#frame{position:relative;display:block}
+#stamp{position:absolute;right:4%;bottom:3.5%;color:#ff8a1e;font:700 12px "Courier New",monospace;text-shadow:0 0 6px rgba(255,80,0,.8);pointer-events:none}
 #note{position:absolute;left:10px;bottom:8px;color:#fff;font-size:13px;opacity:.8}
 #looks{display:flex;gap:10px;overflow-x:auto;scroll-snap-type:x mandatory;padding-bottom:6px}
 #looks button{flex:none;scroll-snap-align:start;width:96px;padding:0;border:2px solid transparent;border-radius:8px;background:var(--panel);color:var(--ink);font:600 13px Archivo,sans-serif;cursor:pointer;overflow:hidden}
@@ -39,8 +47,8 @@ button:focus-visible,input:focus-visible{outline:3px solid var(--red);outline-of
 </head>
 <body>
 <main>
-<header><h1>Film camera</h1><span id="lookName"></span></header>
-<div id="vf"><canvas id="out" aria-label="Photo with film look"></canvas><video id="vid" playsinline muted hidden></video><div id="note">Sample scene. Shoot or pick a photo.</div></div>
+<header><h1>Film camera</h1><span id="lookName"></span><button id="install" hidden>Install app</button></header>
+<div id="vf"><div id="frame"><span id="stamp" hidden></span></div><video id="vid" playsinline muted hidden></video><div id="note">Sample scene. Shoot or pick a photo.</div></div>
 <div id="looks" role="group" aria-label="Film looks"></div>
 <div class="ctl">
 <label>Strength <input id="amt" type="range" min="0" max="100" value="100"></label>
@@ -71,7 +79,7 @@ const LOOKS=[
 {n:'Superia',k:1.15,g:[0.98,0.96,1.02],fade:.03,sat:1.1,sh:[-.02,.03,0],hi:[.03,.02,-.02],grain:.7,hal:.3,vig:.5},
 {n:'Acros B&W',k:1.3,g:[1,1,1],fade:.02,sat:0,bw:1,sh:[0,0,0],hi:[0,0,0],grain:.9,hal:0,vig:.45},
 ];
-const $=i=>document.getElementById(i), out=$('out'), vid=$('vid');
+const $=i=>document.getElementById(i), vid=$('vid');
 let look=LOOKS[0], src=null, live=false, raf=0, cam=false;
 
 function lut(L){
@@ -82,41 +90,66 @@ function lut(L){
 // self-check: a neutral look must be identity
 {const t=lut({k:1,g:[1,1,1],fade:0});console.assert([0,64,128,255].every(i=>Math.abs(t[0][i]*255-i)<.01),'LUT identity')}
 
-function render(img,maxW,L,o){
-  const s=Math.min(1,maxW/(img.videoWidth||img.width)), w=Math.round((img.videoWidth||img.width)*s), h=Math.round((img.videoHeight||img.height)*s);
-  const c=document.createElement('canvas');c.width=w;c.height=h;const x=c.getContext('2d',{willReadFrequently:true});
-  x.drawImage(img,0,0,w,h);
-  const d=x.getImageData(0,0,w,h),p=d.data,T=lut(L),a=o.amt,gr=L.grain*o.grain*70*Math.max(.5,w/1600),H=L.hal*o.hal;
-  const hm=H?new ImageData(w,h):null,hp=hm&&hm.data;
-  for(let i=0;i<p.length;i+=4){
-    const r0=p[i],g0=p[i+1],b0=p[i+2];
-    let r=T[0][r0],g=T[1][g0],b=T[2][b0];
-    const l=L.bw?(.36*r+.5*g+.14*b):(.299*r+.587*g+.114*b), ws=(1-l)**2, wh=l*l;
-    if(L.bw)r=g=b=l;else{r=l+(r-l)*L.sat+L.sh[0]*ws+L.hi[0]*wh;g=l+(g-l)*L.sat+L.sh[1]*ws+L.hi[1]*wh;b=l+(b-l)*L.sat+L.sh[2]*ws+L.hi[2]*wh}
-    const n=gr?(Math.random()-.5)*gr*(1-Math.abs(l-.5)):0;
-    p[i]=r0+(r*255-r0)*a+n;p[i+1]=g0+(g*255-g0)*a+n;p[i+2]=b0+(b*255-b0)*a+n;
-    if(hp&&l>.72){const v=(l-.72)*3.5*255;hp[i]=v;hp[i+1]=v*.35;hp[i+2]=v*.1;hp[i+3]=255}
-  }
-  x.putImageData(d,0,0);
-  if(hp){const t=document.createElement('canvas');t.width=w;t.height=h;t.getContext('2d').putImageData(hm,0,0);
-    x.save();x.globalCompositeOperation='screen';x.globalAlpha=Math.min(1,H*a*.9);x.filter=`blur(${Math.max(3,w/90)}px)`;x.drawImage(t,0,0);x.restore()}
-  if(L.vig){const gd=x.createRadialGradient(w/2,h/2,Math.min(w,h)*.35,w/2,h/2,Math.hypot(w,h)/2);
-    gd.addColorStop(0,'rgba(0,0,0,0)');gd.addColorStop(1,`rgba(0,0,0,${L.vig*a*.8})`);x.fillStyle=gd;x.fillRect(0,0,w,h)}
-  if(o.date){const f=Math.round(h*.045),dt=new Date(),z=v=>String(v).padStart(2,'0');
-    x.font=`700 ${f}px "Courier New",monospace`;x.fillStyle='#ff8a1e';x.shadowColor='rgba(255,80,0,.8)';x.shadowBlur=f*.4;x.textAlign='right';
-    x.fillText(`'${z(dt.getFullYear()%100)} ${z(dt.getMonth()+1)} ${z(dt.getDate())}`,w-f*1.2,h-f*1.1)}
+// The film look runs on the graphics chip: one pass per frame, so live preview stays smooth.
+const gc=document.createElement('canvas'), gl=gc.getContext('webgl');
+gc.setAttribute('aria-label','Photo with film look');$('frame').prepend(gc); // shown directly: copying it out every frame stalls the GPU
+const FS=`precision highp float;varying vec2 v;uniform sampler2D img,lt;uniform vec2 res;uniform vec3 sh,hi;
+uniform float sat,bw,amt,gr,hal,halr,vig,seed;
+float Y(vec3 c){return dot(c,vec3(.299,.587,.114));}
+void main(){vec3 c0=texture2D(img,v).rgb;
+ vec3 c=vec3(texture2D(lt,vec2(c0.r*.99609+.00195,.5)).r,texture2D(lt,vec2(c0.g*.99609+.00195,.5)).g,texture2D(lt,vec2(c0.b*.99609+.00195,.5)).b);
+ float l=bw>.5?dot(c,vec3(.36,.5,.14)):Y(c),ws=(1.-l)*(1.-l),wh=l*l;
+ c=bw>.5?vec3(l):vec3(l)+(c-l)*sat+sh*ws+hi*wh;
+ c=mix(c0,c,amt);
+ if(hal>0.){float h=0.;for(int i=0;i<16;i++){float a=float(i)*.785398+(i<8?0.:.39);vec2 o=vec2(cos(a),sin(a))*(i<8?halr:halr*.5)/res;h+=max(0.,Y(texture2D(img,v+o).rgb)-.72);}
+  vec3 hv=vec3(1.,.35,.1)*min(1.,h/16.*3.5*hal*amt);c=1.-(1.-c)*(1.-hv);}
+ c+=(fract(sin(dot(gl_FragCoord.xy+seed,vec2(12.9898,78.233)))*43758.5453)-.5)*gr*(1.-abs(l-.5));
+ c*=1.-vig*amt*.8*smoothstep(.45,1.,distance(v,vec2(.5))*1.414);
+ gl_FragColor=vec4(c,1.);}`;
+const prog=gl&&(()=>{const p=gl.createProgram();
+  for(const[t,s]of[[gl.VERTEX_SHADER,'attribute vec2 p;varying vec2 v;void main(){v=p*.5+.5;gl_Position=vec4(p,0,1);}'],[gl.FRAGMENT_SHADER,FS]]){
+    const sh=gl.createShader(t);gl.shaderSource(sh,s);gl.compileShader(sh);if(!gl.getShaderParameter(sh,gl.COMPILE_STATUS))throw gl.getShaderInfoLog(sh);gl.attachShader(p,sh)}
+  gl.linkProgram(p);gl.useProgram(p);
+  gl.bindBuffer(gl.ARRAY_BUFFER,gl.createBuffer());gl.bufferData(gl.ARRAY_BUFFER,new Float32Array([-1,-1,1,-1,-1,1,1,1]),gl.STATIC_DRAW);
+  gl.enableVertexAttribArray(0);gl.vertexAttribPointer(0,2,gl.FLOAT,false,0,0);
+  const tex=u=>{gl.activeTexture(gl.TEXTURE0+u);gl.bindTexture(gl.TEXTURE_2D,gl.createTexture());
+    for(const[k,val]of[[gl.TEXTURE_MIN_FILTER,gl.LINEAR],[gl.TEXTURE_MAG_FILTER,gl.LINEAR],[gl.TEXTURE_WRAP_S,gl.CLAMP_TO_EDGE],[gl.TEXTURE_WRAP_T,gl.CLAMP_TO_EDGE]])gl.texParameteri(gl.TEXTURE_2D,k,val)};
+  tex(1);tex(0);gl.uniform1i(gl.getUniformLocation(p,'img'),0);gl.uniform1i(gl.getUniformLocation(p,'lt'),1);
+  gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL,true);return p})();
+const U=n=>gl.getUniformLocation(prog,n), luts=new Map(), max=gl?gl.getParameter(gl.MAX_TEXTURE_SIZE):0;
+const pre=document.createElement('canvas');
+
+function render(img,maxW,L,o,c=document.createElement('canvas'),view){
+  const iw=img.videoWidth||img.width, ih=img.videoHeight||img.height, s=Math.min(1,maxW/iw,max/iw,max/ih);
+  const w=Math.round(iw*s), h=Math.round(ih*s);
+  let up=img; if(!img.videoWidth&&s<1){pre.width=w;pre.height=h;pre.getContext('2d').drawImage(img,0,0,w,h);up=pre} // stills larger than needed are shrunk first
+  gc.width=w;gc.height=h;gl.viewport(0,0,w,h);
+  gl.activeTexture(gl.TEXTURE0);gl.texImage2D(gl.TEXTURE_2D,0,gl.RGB,gl.RGB,gl.UNSIGNED_BYTE,up);
+  if(!luts.has(L)){const t=lut(L),b=new Uint8Array(256*3);for(let i=0;i<256;i++)for(let k=0;k<3;k++)b[i*3+k]=Math.round(Math.min(1,Math.max(0,t[k][i]))*255);luts.set(L,b)}
+  gl.activeTexture(gl.TEXTURE1);gl.texImage2D(gl.TEXTURE_2D,0,gl.RGB,256,1,0,gl.RGB,gl.UNSIGNED_BYTE,luts.get(L));
+  gl.uniform2f(U('res'),w,h);gl.uniform3fv(U('sh'),L.sh);gl.uniform3fv(U('hi'),L.hi);
+  gl.uniform1f(U('sat'),L.sat);gl.uniform1f(U('bw'),L.bw?1:0);gl.uniform1f(U('amt'),o.amt);
+  gl.uniform1f(U('gr'),L.grain*o.grain*70*Math.max(.5,w/1600)/255);gl.uniform1f(U('hal'),L.hal*o.hal);gl.uniform1f(U('halr'),Math.max(4,w/60));
+  gl.uniform1f(U('vig'),L.vig||0);gl.uniform1f(U('seed'),Math.random()*1000);
+  gl.drawArrays(gl.TRIANGLE_STRIP,0,4);
+  if(view)return gc;
+  if(c.width!==w||c.height!==h){c.width=w;c.height=h}
+  const x=c.getContext('2d');x.drawImage(gc,0,0);
+  if(o.date){const f=Math.round(h*.045);
+    x.save();x.font=`700 ${f}px "Courier New",monospace`;x.fillStyle='#ff8a1e';x.shadowColor='rgba(255,80,0,.8)';x.shadowBlur=f*.4;x.textAlign='right';
+    x.fillText(dateText(),w-f*1.2,h-f*1.1);x.restore()}
   return c;
 }
 
 const opts=()=>({amt:$('amt').value/100,grain:$('grain').value/100*2,hal:$('hal').value/100*2,date:$('date').checked});
-function draw(full){
-  if(!src)return;const c=render(src,full?4000:live?720:1400,look,opts()); // live preview kept small so phones stay smooth
-  out.width=c.width;out.height=c.height;out.getContext('2d').drawImage(c,0,0);return c;
-}
-function thumbs(){
+const dateText=()=>{const d=new Date(),z=v=>String(v).padStart(2,'0');return `'${z(d.getFullYear()%100)} ${z(d.getMonth()+1)} ${z(d.getDate())}`};
+function draw(full){if(!src)return;const o=opts();
+  if(full)return render(src,8000,look,o);
+  render(src,live?1280:1600,look,o,null,true);
+  const st=$('stamp');st.hidden=!o.date;if(o.date){st.textContent=dateText();st.style.fontSize=gc.clientHeight*.045+'px'}}
+function thumbs(){ // thumbs reuse the GL canvas, so callers draw the main view after
   $('looks').innerHTML=LOOKS.map((L,i)=>`<button data-i="${i}" aria-pressed="${L===look}"><canvas></canvas><span>${L.n}</span></button>`).join('');
-  if(!src)return;
-  [...$('looks').querySelectorAll('canvas')].forEach((cv,i)=>{const c=render(src,220,LOOKS[i],{amt:1,grain:1,hal:1});cv.width=c.width;cv.height=c.height;cv.getContext('2d').drawImage(c,0,0)});
+  if(src)[...$('looks').querySelectorAll('canvas')].forEach((cv,i)=>render(src,220,LOOKS[i],{amt:1,grain:1,hal:1},cv));
 }
 function setSrc(s,note){src=s;$('note').textContent=note||'';$('saved').style.display='none';thumbs();draw()}
 
@@ -134,7 +167,7 @@ function loadFile(f){
   if(!f)return;const img=new Image();img.onload=()=>{stopLive();setSrc(img);URL.revokeObjectURL(img.src)};
   img.onerror=()=>$('msg').textContent='That file could not be opened as an image.';img.src=URL.createObjectURL(f);
 }
-async function startLive(){ // works when opened outside the Claude viewer (https or localhost)
+async function startLive(){
   try{const s=await navigator.mediaDevices.getUserMedia({video:{facingMode:'environment',width:{ideal:1920}}});
     vid.srcObject=s;await vid.play();live=cam=true;src=vid;$('note').textContent='Live';$('shoot').textContent='SHOOT';$('saved').style.display='none';thumbs();
     const loop=()=>{if(!live)return;draw();raf=requestAnimationFrame(loop)};loop();
@@ -143,25 +176,34 @@ async function startLive(){ // works when opened outside the Claude viewer (http
 function stopLive(){if(!live)return;cancelAnimationFrame(raf);vid.srcObject?.getTracks().forEach(t=>t.stop());live=false}
 
 $('looks').addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;look=LOOKS[+b.dataset.i];
-  $('lookName').textContent=look.n;$('looks').querySelectorAll('button').forEach(x=>x.setAttribute('aria-pressed',x===b));draw()});
-['amt','grain','hal','date'].forEach(i=>$(i).addEventListener('input',()=>draw()));
+  $('lookName').textContent=look.n;$('looks').querySelectorAll('button').forEach(x=>x.setAttribute('aria-pressed',x===b));if(!live)draw()});
+['amt','grain','hal','date'].forEach(i=>$(i).addEventListener('input',()=>live||draw()));
 $('pick').onclick=()=>$('fileGal').click();
 $('shoot').onclick=()=>{if(live){const c=document.createElement('canvas');c.width=vid.videoWidth;c.height=vid.videoHeight;c.getContext('2d').drawImage(vid,0,0);stopLive();setSrc(c,'');$('shoot').textContent='LIVE'}else if(cam)startLive();else $('fileCam').click()};
 $('fileCam').onchange=e=>loadFile(e.target.files[0]);$('fileGal').onchange=e=>loadFile(e.target.files[0]);
 document.addEventListener('keydown',e=>{if(e.target.closest('input'))return;const i=LOOKS.indexOf(look)+(e.key==='ArrowRight')-(e.key==='ArrowLeft');
   if(i!==LOOKS.indexOf(look)&&LOOKS[i])$('looks').children[i].click(),$('looks').children[i].scrollIntoView({inline:'nearest',block:'nearest'})});
 
+const ios=/iPhone|iPad|iPod/.test(navigator.userAgent)||(navigator.platform==='MacIntel'&&navigator.maxTouchPoints>1);
 let dl=null;(async()=>{try{dl=await window.claude?.use?.('downloads')}catch{}})();
 $('save').onclick=()=>{
   if(!src)return;const c=draw(true);$('msg').textContent='Saving…';
-  c.toBlob(async b=>{const name=`film-${look.n.replace(/\W+/g,'-').toLowerCase()}-${Date.now()}.jpg`;
-    if(dl){try{await dl.save({filename:name,data:b});$('msg').textContent='Saved.';return}catch(e){if(e?.code==='declined'){$('msg').textContent='Save cancelled.';return}}}
-    $('savedImg').src=URL.createObjectURL(b);$('saved').style.display='block';$('msg').textContent='';$('saved').scrollIntoView({behavior:'smooth'});
+  c.toBlob(async b=>{const name=`film-${look.n.replace(/\W+/g,'-').toLowerCase()}-${Date.now()}.jpg`,say=t=>$('msg').textContent=t;
+    if(dl){try{await dl.save({filename:name,data:b});return say('Saved.')}catch(e){if(e?.code==='declined')return say('Save cancelled.')}}
+    const f=new File([b],name,{type:'image/jpeg'});
+    if(ios&&navigator.canShare?.({files:[f]})){try{await navigator.share({files:[f]});return say('Done. Pick "Save Image" to put it in Photos.')}catch(e){if(e.name==='AbortError')return say('Save cancelled.')}}
+    if(self===top){const a=document.createElement('a');a.href=URL.createObjectURL(b);a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(a.href),5000);return say('Saved to your downloads.')}
+    $('savedImg').src=URL.createObjectURL(b);$('saved').style.display='block';say('');$('saved').scrollIntoView({behavior:'smooth'});
   },'image/jpeg',.92);
 };
 
-$('lookName').textContent=look.n;setSrc(sample(),'Sample scene. Shoot or pick a photo.');
-if(navigator.mediaDevices?.getUserMedia)startLive(); // the Claude viewer refuses this; falls back to the phone's camera app
+let ask=null;addEventListener('beforeinstallprompt',e=>{e.preventDefault();ask=e;$('install').hidden=false});
+$('install').onclick=async()=>{if(!ask)return;ask.prompt();await ask.userChoice;ask=null;$('install').hidden=true};
+if('serviceWorker'in navigator&&self===top)navigator.serviceWorker.register('sw.js').catch(()=>{});
+
+if(!gl){$('msg').textContent='This browser has no WebGL, so the film looks cannot run here.'}
+else{$('lookName').textContent=look.n;setSrc(sample(),'Sample scene. Shoot or pick a photo.');
+  if(navigator.mediaDevices?.getUserMedia)startLive()} // the Claude viewer refuses the camera; SHOOT then opens the phone's camera app
 }
 </script>
 </body>

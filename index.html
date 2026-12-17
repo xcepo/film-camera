@@ -1,0 +1,168 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Film camera</title>
+<meta name="claude:search" content="A film-look camera app: take or pick a photo and give it the colour, grain, halation and vignette of classic film stocks. Swipe through looks such as Classic Chrome, Classic Neg, Velvia, Portra, Cinestill and Acros black and white, set strength and grain, add a date stamp, then save the photo. Like a film simulation or analog filter app.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Archivo:wght@500;700;800&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#cfccc5,#1c1c1b);--ink:light-dark(#141414,#ecebe7);--panel:light-dark(#e4e1db,#2a2a28);--line:light-dark(#a9a59c,#454542);--red:#d8301f}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 Archivo,system-ui,sans-serif;overflow-x:clip}
+main{max-width:760px;margin:auto;padding:14px 16px 28px;display:grid;gap:14px}
+header{display:flex;justify-content:space-between;align-items:baseline;gap:12px}
+h1{font-size:32px;line-height:1.05;margin:0;font-weight:800}
+header span{font-size:14px;opacity:.75}
+#vf{background:#000;border-radius:10px;border:6px solid #0b0b0b;box-shadow:inset 0 0 0 1px #333;display:grid;place-items:center;min-height:42vh;overflow:hidden;position:relative}
+#vf canvas{max-width:100%;max-height:62vh;display:block}
+#note{position:absolute;left:10px;bottom:8px;color:#fff;font-size:13px;opacity:.8}
+#looks{display:flex;gap:10px;overflow-x:auto;scroll-snap-type:x mandatory;padding-bottom:6px}
+#looks button{flex:none;scroll-snap-align:start;width:96px;padding:0;border:2px solid transparent;border-radius:8px;background:var(--panel);color:var(--ink);font:600 13px Archivo,sans-serif;cursor:pointer;overflow:hidden}
+#looks button[aria-pressed=true]{border-color:var(--red)}
+#looks canvas{width:100%;aspect-ratio:1;object-fit:cover;display:block}
+#looks span{display:block;padding:5px 4px;line-height:1.2;min-height:44px}
+.ctl{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:10px 18px;background:var(--panel);border-radius:10px;padding:12px 14px}
+label{display:flex;align-items:center;gap:10px;font-size:15px}
+input[type=range]{flex:1;accent-color:var(--red);height:44px}
+input[type=checkbox]{width:22px;height:22px;accent-color:var(--red)}
+.bar{display:grid;grid-template-columns:1fr auto 1fr;align-items:center;gap:12px}
+.bar button{font:700 15px Archivo,sans-serif;min-height:48px;padding:0 16px;border-radius:24px;border:1.5px solid var(--line);background:var(--panel);color:var(--ink);cursor:pointer}
+.bar button:last-child{justify-self:end}.bar button:first-child{justify-self:start}
+#shoot{width:76px;height:76px;border-radius:50%;border:5px solid var(--ink);background:var(--red);padding:0;color:#fff;font-size:13px}
+button:focus-visible,input:focus-visible{outline:3px solid var(--red);outline-offset:2px}
+#msg{min-height:1.5em;font-size:14px;text-align:center;margin:0}
+#saved{display:none;text-align:center;font-size:14px}#saved img{max-width:100%;border-radius:6px}
+</style>
+</head>
+<body>
+<main>
+<header><h1>Film camera</h1><span id="lookName"></span></header>
+<div id="vf"><canvas id="out" aria-label="Photo with film look"></canvas><video id="vid" playsinline muted hidden></video><div id="note">Sample scene. Shoot or pick a photo.</div></div>
+<div id="looks" role="group" aria-label="Film looks"></div>
+<div class="ctl">
+<label>Strength <input id="amt" type="range" min="0" max="100" value="100"></label>
+<label>Grain <input id="grain" type="range" min="0" max="100" value="50"></label>
+<label>Halation <input id="hal" type="range" min="0" max="100" value="50"></label>
+<label><input id="date" type="checkbox"> Date stamp</label>
+</div>
+<div class="bar">
+<button id="pick">Gallery</button>
+<button id="shoot" aria-label="Shoot">SHOOT</button>
+<button id="save">Save</button>
+</div>
+<p id="msg" role="status"></p>
+<div id="saved"><p>Press and hold the photo to save it.</p><img id="savedImg" alt="Finished photo"></div>
+<input id="fileCam" type="file" accept="image/*" capture="environment" hidden>
+<input id="fileGal" type="file" accept="image/*" hidden>
+</main>
+<script>
+{
+// k: contrast, g: per-channel gamma, fade: lifted blacks, sat, sh/hi: shadow/highlight tint, hal: halation, vig: vignette
+const LOOKS=[
+{n:'Classic Chrome',k:1.18,g:[1.02,1,0.98],fade:.04,sat:.72,sh:[-.02,.01,.03],hi:[.03,.01,-.02],grain:.5,hal:.2,vig:.35},
+{n:'Classic Neg',k:1.28,g:[0.96,1,1.04],fade:.05,sat:.85,sh:[-.03,.02,.02],hi:[.04,0,-.03],grain:.6,hal:.3,vig:.3},
+{n:'Velvia',k:1.32,g:[1,1,0.98],fade:0,sat:1.45,sh:[0,0,.02],hi:[.02,.01,0],grain:.35,hal:.15,vig:.4},
+{n:'Portra 400',k:.95,g:[0.94,0.98,1.06],fade:.05,sat:.9,sh:[.01,0,-.01],hi:[.05,.02,-.03],grain:.55,hal:.35,vig:.25},
+{n:'Eterna',k:.85,g:[1.03,1,0.97],fade:.08,sat:.62,sh:[-.03,.01,.04],hi:[.02,.01,-.01],grain:.45,hal:.25,vig:.3},
+{n:'Cinestill 800T',k:1.12,g:[1.06,1,0.9],fade:.04,sat:1,sh:[-.03,0,.06],hi:[.02,0,.02],grain:.8,hal:1,vig:.35},
+{n:'Superia',k:1.15,g:[0.98,0.96,1.02],fade:.03,sat:1.1,sh:[-.02,.03,0],hi:[.03,.02,-.02],grain:.7,hal:.3,vig:.5},
+{n:'Acros B&W',k:1.3,g:[1,1,1],fade:.02,sat:0,bw:1,sh:[0,0,0],hi:[0,0,0],grain:.9,hal:0,vig:.45},
+];
+const $=i=>document.getElementById(i), out=$('out'), vid=$('vid');
+let look=LOOKS[0], src=null, live=false, raf=0, cam=false;
+
+function lut(L){
+  return L.g.map(gm=>{const a=new Float32Array(256);for(let i=0;i<256;i++){let x=i/255;
+    x=x<.5?.5*(2*x)**L.k:1-.5*(2*(1-x))**L.k;
+    x=x**gm; a[i]=L.fade+x*(1-L.fade-.02*!!L.fade)} return a});
+}
+// self-check: a neutral look must be identity
+{const t=lut({k:1,g:[1,1,1],fade:0});console.assert([0,64,128,255].every(i=>Math.abs(t[0][i]*255-i)<.01),'LUT identity')}
+
+function render(img,maxW,L,o){
+  const s=Math.min(1,maxW/(img.videoWidth||img.width)), w=Math.round((img.videoWidth||img.width)*s), h=Math.round((img.videoHeight||img.height)*s);
+  const c=document.createElement('canvas');c.width=w;c.height=h;const x=c.getContext('2d',{willReadFrequently:true});
+  x.drawImage(img,0,0,w,h);
+  const d=x.getImageData(0,0,w,h),p=d.data,T=lut(L),a=o.amt,gr=L.grain*o.grain*70*Math.max(.5,w/1600),H=L.hal*o.hal;
+  const hm=H?new ImageData(w,h):null,hp=hm&&hm.data;
+  for(let i=0;i<p.length;i+=4){
+    const r0=p[i],g0=p[i+1],b0=p[i+2];
+    let r=T[0][r0],g=T[1][g0],b=T[2][b0];
+    const l=L.bw?(.36*r+.5*g+.14*b):(.299*r+.587*g+.114*b), ws=(1-l)**2, wh=l*l;
+    if(L.bw)r=g=b=l;else{r=l+(r-l)*L.sat+L.sh[0]*ws+L.hi[0]*wh;g=l+(g-l)*L.sat+L.sh[1]*ws+L.hi[1]*wh;b=l+(b-l)*L.sat+L.sh[2]*ws+L.hi[2]*wh}
+    const n=gr?(Math.random()-.5)*gr*(1-Math.abs(l-.5)):0;
+    p[i]=r0+(r*255-r0)*a+n;p[i+1]=g0+(g*255-g0)*a+n;p[i+2]=b0+(b*255-b0)*a+n;
+    if(hp&&l>.72){const v=(l-.72)*3.5*255;hp[i]=v;hp[i+1]=v*.35;hp[i+2]=v*.1;hp[i+3]=255}
+  }
+  x.putImageData(d,0,0);
+  if(hp){const t=document.createElement('canvas');t.width=w;t.height=h;t.getContext('2d').putImageData(hm,0,0);
+    x.save();x.globalCompositeOperation='screen';x.globalAlpha=Math.min(1,H*a*.9);x.filter=`blur(${Math.max(3,w/90)}px)`;x.drawImage(t,0,0);x.restore()}
+  if(L.vig){const gd=x.createRadialGradient(w/2,h/2,Math.min(w,h)*.35,w/2,h/2,Math.hypot(w,h)/2);
+    gd.addColorStop(0,'rgba(0,0,0,0)');gd.addColorStop(1,`rgba(0,0,0,${L.vig*a*.8})`);x.fillStyle=gd;x.fillRect(0,0,w,h)}
+  if(o.date){const f=Math.round(h*.045),dt=new Date(),z=v=>String(v).padStart(2,'0');
+    x.font=`700 ${f}px "Courier New",monospace`;x.fillStyle='#ff8a1e';x.shadowColor='rgba(255,80,0,.8)';x.shadowBlur=f*.4;x.textAlign='right';
+    x.fillText(`'${z(dt.getFullYear()%100)} ${z(dt.getMonth()+1)} ${z(dt.getDate())}`,w-f*1.2,h-f*1.1)}
+  return c;
+}
+
+const opts=()=>({amt:$('amt').value/100,grain:$('grain').value/100*2,hal:$('hal').value/100*2,date:$('date').checked});
+function draw(full){
+  if(!src)return;const c=render(src,full?4000:live?720:1400,look,opts()); // live preview kept small so phones stay smooth
+  out.width=c.width;out.height=c.height;out.getContext('2d').drawImage(c,0,0);return c;
+}
+function thumbs(){
+  $('looks').innerHTML=LOOKS.map((L,i)=>`<button data-i="${i}" aria-pressed="${L===look}"><canvas></canvas><span>${L.n}</span></button>`).join('');
+  if(!src)return;
+  [...$('looks').querySelectorAll('canvas')].forEach((cv,i)=>{const c=render(src,220,LOOKS[i],{amt:1,grain:1,hal:1});cv.width=c.width;cv.height=c.height;cv.getContext('2d').drawImage(c,0,0)});
+}
+function setSrc(s,note){src=s;$('note').textContent=note||'';$('saved').style.display='none';thumbs();draw()}
+
+function sample(){ // a stand-in scene so the looks show before any photo
+  const c=document.createElement('canvas');c.width=1200;c.height=800;const x=c.getContext('2d');
+  let g=x.createLinearGradient(0,0,0,500);g.addColorStop(0,'#3f7fc4');g.addColorStop(1,'#f2c48a');x.fillStyle=g;x.fillRect(0,0,1200,800);
+  x.fillStyle='#fff6d8';x.beginPath();x.arc(860,380,70,0,7);x.fill();
+  x.fillStyle='#4f7a3a';x.beginPath();x.moveTo(0,520);x.quadraticCurveTo(300,380,640,500);x.quadraticCurveTo(900,580,1200,470);x.lineTo(1200,800);x.lineTo(0,800);x.fill();
+  x.fillStyle='#2e4d26';x.fillRect(0,640,1200,160);x.fillStyle='#c0392b';x.fillRect(230,560,120,90);x.fillStyle='#e8e2d4';x.fillRect(250,585,30,30);
+  x.fillStyle='#d9b38c';x.beginPath();x.arc(700,600,46,0,7);x.fill();x.fillStyle='#24476e';x.fillRect(650,645,100,155);
+  return c;
+}
+
+function loadFile(f){
+  if(!f)return;const img=new Image();img.onload=()=>{stopLive();setSrc(img);URL.revokeObjectURL(img.src)};
+  img.onerror=()=>$('msg').textContent='That file could not be opened as an image.';img.src=URL.createObjectURL(f);
+}
+async function startLive(){ // works when opened outside the Claude viewer (https or localhost)
+  try{const s=await navigator.mediaDevices.getUserMedia({video:{facingMode:'environment',width:{ideal:1920}}});
+    vid.srcObject=s;await vid.play();live=cam=true;src=vid;$('note').textContent='Live';$('shoot').textContent='SHOOT';$('saved').style.display='none';thumbs();
+    const loop=()=>{if(!live)return;draw();raf=requestAnimationFrame(loop)};loop();
+  }catch{live=false}
+}
+function stopLive(){if(!live)return;cancelAnimationFrame(raf);vid.srcObject?.getTracks().forEach(t=>t.stop());live=false}
+
+$('looks').addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;look=LOOKS[+b.dataset.i];
+  $('lookName').textContent=look.n;$('looks').querySelectorAll('button').forEach(x=>x.setAttribute('aria-pressed',x===b));draw()});
+['amt','grain','hal','date'].forEach(i=>$(i).addEventListener('input',()=>draw()));
+$('pick').onclick=()=>$('fileGal').click();
+$('shoot').onclick=()=>{if(live){const c=document.createElement('canvas');c.width=vid.videoWidth;c.height=vid.videoHeight;c.getContext('2d').drawImage(vid,0,0);stopLive();setSrc(c,'');$('shoot').textContent='LIVE'}else if(cam)startLive();else $('fileCam').click()};
+$('fileCam').onchange=e=>loadFile(e.target.files[0]);$('fileGal').onchange=e=>loadFile(e.target.files[0]);
+document.addEventListener('keydown',e=>{if(e.target.closest('input'))return;const i=LOOKS.indexOf(look)+(e.key==='ArrowRight')-(e.key==='ArrowLeft');
+  if(i!==LOOKS.indexOf(look)&&LOOKS[i])$('looks').children[i].click(),$('looks').children[i].scrollIntoView({inline:'nearest',block:'nearest'})});
+
+let dl=null;(async()=>{try{dl=await window.claude?.use?.('downloads')}catch{}})();
+$('save').onclick=()=>{
+  if(!src)return;const c=draw(true);$('msg').textContent='Saving…';
+  c.toBlob(async b=>{const name=`film-${look.n.replace(/\W+/g,'-').toLowerCase()}-${Date.now()}.jpg`;
+    if(dl){try{await dl.save({filename:name,data:b});$('msg').textContent='Saved.';return}catch(e){if(e?.code==='declined'){$('msg').textContent='Save cancelled.';return}}}
+    $('savedImg').src=URL.createObjectURL(b);$('saved').style.display='block';$('msg').textContent='';$('saved').scrollIntoView({behavior:'smooth'});
+  },'image/jpeg',.92);
+};
+
+$('lookName').textContent=look.n;setSrc(sample(),'Sample scene. Shoot or pick a photo.');
+if(navigator.mediaDevices?.getUserMedia)startLive(); // the Claude viewer refuses this; falls back to the phone's camera app
+}
+</script>
+</body>
+</html>
